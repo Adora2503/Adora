@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ADORA — Satıcı Paneli</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-[#0B0F18] flex justify-center">
+<div class="w-full max-w-[560px] min-h-screen bg-slate-50">
+  <header class="sticky top-0 z-40 bg-[#111622] px-3.5 py-3 flex items-center justify-between"><svg class="h-7 w-auto" viewBox="0 0 600 160" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="ΛDORΛ">
+            <path d="M 30 128 L 72 34 L 114 128" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M 148 34 L 182 34 C 216 34 226 55 226 81 C 226 107 216 128 182 128 L 148 128 Z" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="300" cy="81" r="56" stroke="#DFC15B" stroke-width="13" />
+            <path d="M 236 93 C 238 92 242 93 245 96 C 248 94 251 94 255 95 C 258 92 263 87 265 78 C 266 72 265 66 264 62 C 268 64 273 66 280 65 C 287 64 294 66 303 63 C 311 61 317 59 324 55 C 330 51 336 47 343 42 C 350 36 358 30 366 23 C 367 22 369 21 369 23 C 367 27 360 35 352 43 C 344 51 337 58 331 64 C 327 68 325 71 325 75 C 326 79 332 82 337 86 C 339 88 338 90 335 90 C 331 90 326 87 321 85 C 318 87 316 91 317 94 C 315 95 312 94 310 92 C 308 94 305 96 302 95 C 299 94 297 92 294 94 C 291 96 288 97 285 95 C 283 94 281 95 279 97 C 278 96 278 92 276 89 C 273 89 270 91 267 93 C 263 95 258 94 254 96 C 249 98 242 97 236 93 Z" fill="#FFFFFF" />
+            <path d="M 378 128 L 378 34 L 420 34 C 446 34 454 48 454 62 C 454 76 446 88 420 88 L 378 88 M 416 88 L 456 128" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M 486 128 L 528 34 L 570 128" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+          </svg><b class="text-[#DFC15B] text-xs">SATICI PANELİ</b></header>
+  <main id="icerik" class="p-3.5 space-y-3"></main>
+</div>
+<script type="module">
+import * as A from './ortak.js';
+const { $, esc, tl, toast, hata, db, auth, KART, BTN, ALTIN, INPUT } = A;
+let user = null, satici = null, urunler = [], siparisler = [], sorular = [], sekme = 'siparis', duzenle = null, dinleyiciler = [];
+const bos = m => `<div class="${KART} text-center text-sm text-slate-500 py-8">${m}</div>`;
+const cikis = `<button data-is="cikis" class="text-xs underline text-slate-500">Çıkış yap</button>`;
+
+function siparisSayfasi() {
+  const sonraki = { new: ['preparing', 'Onayla ve Hazırla'], preparing: ['shipped', 'Yola Çıkar'], shipped: ['delivered', 'Teslim Edildi'] };
+  return A.yeniden([...siparisler]).map(o => `
+    <div class="${KART} space-y-1.5 text-xs">
+      <div class="flex justify-between"><b>#${esc(o.id.slice(0, 6).toUpperCase())}</b><span>${A.zaman(o.createdAt)}</span></div>
+      <p class="font-black text-emerald-700">${A.DURUM[o.status]}</p>
+      ${o.items.map(i => `<p>${i.qty} × ${esc(i.name)} — ${tl(i.price * i.qty)}</p>`).join('')}
+      <p><b>${esc(o.address.name)}</b> • <a class="underline" href="tel:${esc(o.address.phone)}">${esc(o.address.phone)}</a><br>${esc(o.address.city)}: ${esc(o.address.line)}</p>
+      <p class="text-sm font-black">Kapıda alınacak: ${tl(o.total)}</p>
+      <div class="flex gap-2">
+        ${sonraki[o.status] ? `<button data-is="durum" data-id="${esc(o.id)}" data-v="${sonraki[o.status][0]}" class="${BTN}">${sonraki[o.status][1]}</button>` : ''}
+        ${['new', 'preparing'].includes(o.status) ? `<button data-is="durum" data-id="${esc(o.id)}" data-v="cancelled" class="text-rose-600 underline">İptal et</button>` : ''}
+      </div>
+    </div>`).join('') || bos('Henüz sipariş yok.');
+}
+
+function urunSayfasi() {
+  const p = urunler.find(x => x.id === duzenle) || {};
+  const alan = (id, ad, v, tip = 'text') => `<label class="block text-[11px] font-bold">${ad}<input id="${id}" type="${tip}" value="${esc(v ?? '')}" class="${INPUT}"></label>`;
+  return `<div class="${KART} space-y-2"><p class="font-black text-sm">${duzenle ? 'Ürünü düzenle' : 'Yeni ürün ekle'}</p>
+      ${alan('u-ad', 'Ürün adı', p.name)}
+      <label class="block text-[11px] font-bold">Kategori<select id="u-kat" class="${INPUT}">${A.KATEGORILER.map(c => `<option ${c === p.cat ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+      <div class="grid grid-cols-3 gap-2">${alan('u-fiyat', 'Satış ₺', p.price, 'number')}${alan('u-eski', 'Eski ₺', p.oldPrice, 'number')}${alan('u-stok', 'Stok', p.stock, 'number')}</div>
+      ${alan('u-img', 'Görsel bağlantısı (https://...)', p.img, 'url')}
+      ${alan('u-desc', 'Açıklama', p.desc)}
+      <button data-is="kaydet" class="${ALTIN} w-full">Kaydet</button>
+      ${duzenle ? `<button data-is="vazgec" class="text-xs underline">Vazgeç</button>` : ''}
+    </div>` + A.yeniden([...urunler]).map(u => `
+    <div class="${KART} flex gap-2 items-center text-xs">
+      <img src="${esc(u.img)}" alt="" class="w-14 h-14 rounded-xl object-cover">
+      <div class="flex-1 min-w-0"><p class="font-bold truncate">${esc(u.name)}</p><p>${tl(u.price)} • Stok ${u.stock}</p><p class="text-[#B08A1E] font-bold">${A.ONAY[u.status]}</p></div>
+      <button data-is="duzenle" data-id="${esc(u.id)}" class="${BTN}">Düzenle</button>
+      <button data-is="sil" data-id="${esc(u.id)}" class="text-rose-600">Sil</button>
+    </div>`).join('');
+}
+
+function soruSayfasi() {
+  return A.yeniden([...sorular]).map(s => `
+    <div class="${KART} space-y-2 text-xs"><b>${esc(s.productName)}</b><p>${esc(s.text)}</p>
+      ${s.answered ? `<p class="text-emerald-700">Cevabın: ${esc(s.answer)}</p>` : `<input id="c-${esc(s.id)}" maxlength="500" placeholder="Cevabın" class="${INPUT}"><button data-is="cevapla" data-id="${esc(s.id)}" class="${BTN}">Cevapla</button>`}
+    </div>`).join('') || bos('Soru yok.');
+}
+
+function govde() {
+  if (A.ayarEksik) return bos('⚠️ ortak.js içindeki Firebase ayarlarını doldur.');
+  if (!user) return A.girisFormu();
+  if (satici === undefined) return bos('Yükleniyor...');
+  if (!satici) return `<div class="${KART} space-y-2"><p class="font-black">Satıcı başvurusu</p>
+      <input id="m-ad" maxlength="60" placeholder="Mağaza adı" class="${INPUT}"><input id="m-tel" maxlength="20" placeholder="Telefon" class="${INPUT}">
+      <button data-is="basvur" class="${ALTIN} w-full">Başvur</button></div>${cikis}`;
+  if (satici.status !== 'approved') return bos(satici.status === 'pending' ? 'Başvurun alındı. Admin onayı bekleniyor.' : 'Mağazan engellendi. Yönetimle iletişime geç.') + cikis;
+  const bekleyen = { siparis: siparisler.filter(o => o.status === 'new').length, urun: 0, soru: sorular.filter(s => !s.answered).length };
+  return `<p class="font-black">🏪 ${esc(satici.storeName)}</p>
+    <div class="grid grid-cols-3 gap-2">${[['siparis', 'Siparişler'], ['urun', 'Ürünlerim'], ['soru', 'Sorular']].map(([v, ad]) => `<button data-is="sekme" data-v="${v}" class="${v === sekme ? BTN : 'text-xs font-bold bg-white border rounded-xl py-2.5'}">${ad}${bekleyen[v] ? ` (${bekleyen[v]})` : ''}</button>`).join('')}</div>
+    ${{ siparis: siparisSayfasi, urun: urunSayfasi, soru: soruSayfasi }[sekme]()}${cikis}`;
+}
+
+function ciz() {
+  const eski = {}; document.querySelectorAll('#icerik [id]').forEach(e => { if ('value' in e) eski[e.id] = e.value; });
+  const odak = document.activeElement?.id;
+  $('icerik').innerHTML = govde();
+  for (const [id, v] of Object.entries(eski)) if ($(id)) $(id).value = v;
+  if (odak && $(odak)) $(odak).focus();
+}
+// Formu baştan doldurmak için eski değerleri temizle.
+const formuYenile = id => { duzenle = id; $('icerik').innerHTML = ''; ciz(); scrollTo(0, 0); };
+
+A.tiklamalar({
+  ...A.girisIslemleri,
+  cikis: () => A.signOut(auth),
+  sekme: d => { sekme = d.v; ciz(); },
+  basvur: async () => {
+    const storeName = $('m-ad').value.trim(), phone = $('m-tel').value.trim();
+    if (storeName.length < 2 || phone.length < 7) return toast('Mağaza adı ve telefonu yaz.');
+    await A.setDoc(A.doc(db, 'sellers', user.uid), { storeName, phone, status: 'pending', createdAt: A.serverTimestamp() });
+  },
+  kaydet: async () => {
+    const veri = { name: $('u-ad').value.trim(), cat: $('u-kat').value, price: Number($('u-fiyat').value), oldPrice: Number($('u-eski').value || $('u-fiyat').value), stock: Number($('u-stok').value), img: $('u-img').value.trim(), desc: $('u-desc').value.trim() };
+    if (veri.name.length < 2) return toast('Ürün adını yaz.');
+    if (![veri.price, veri.oldPrice, veri.stock].every(Number.isInteger) || veri.price <= 0 || veri.stock < 0) return toast('Fiyat ve stok tam sayı olmalı.');
+    if (veri.oldPrice < veri.price) return toast('Eski fiyat satış fiyatından düşük olamaz.');
+    if (!veri.img.startsWith('https://')) return toast('Görsel bağlantısı https:// ile başlamalı.');
+    if (duzenle) {
+      const e = urunler.find(x => x.id === duzenle);
+      const icerikDegisti = ['name', 'cat', 'img', 'desc'].some(k => veri[k] !== e[k]);
+      await A.updateDoc(A.doc(db, 'products', duzenle), icerikDegisti ? { ...veri, status: 'pending' } : veri);
+    } else {
+      await A.addDoc(A.collection(db, 'products'), { ...veri, sellerId: user.uid, storeName: satici.storeName, status: 'pending', createdAt: A.serverTimestamp() });
+    }
+    toast('Kaydedildi.'); formuYenile(null);
+  },
+  duzenle: d => formuYenile(d.id),
+  vazgec: () => formuYenile(null),
+  sil: async d => { if (confirm('Ürün silinsin mi?')) await A.deleteDoc(A.doc(db, 'products', d.id)); },
+  durum: async d => {
+    if (d.v === 'cancelled' && !confirm('Sipariş iptal edilsin mi?')) return;
+    // Onayda stok düşer, hazırlanan sipariş iptal edilirse stok geri eklenir.
+    await A.runTransaction(db, async t => {
+      const oRef = A.doc(db, 'orders', d.id), o = (await t.get(oRef)).data();
+      const yon = d.v === 'preparing' && o.status === 'new' ? -1 : d.v === 'cancelled' && o.status === 'preparing' ? 1 : 0;
+      const stoklar = [];
+      if (yon) for (const i of o.items) {
+        const ref = A.doc(db, 'products', i.productId);
+        if (!urunler.some(u => u.id === i.productId)) continue; // silinmiş ürün
+        const stock = (await t.get(ref)).data().stock + yon * i.qty;
+        if (stock < 0) throw new Error(`Stok yetersiz: ${i.name}`);
+        stoklar.push([ref, stock]);
+      }
+      stoklar.forEach(([ref, stock]) => t.update(ref, { stock }));
+      t.update(oRef, { status: d.v });
+    });
+  },
+  cevapla: async d => {
+    const answer = $('c-' + d.id).value.trim();
+    if (answer.length < 2) return toast('Cevabını yaz.');
+    await A.updateDoc(A.doc(db, 'questions', d.id), { answer, answered: true });
+  }
+});
+
+if (!A.ayarEksik) A.onAuthStateChanged(auth, u => {
+  dinleyiciler.forEach(f => f()); dinleyiciler = [];
+  let acildi = [];
+  const kapat = () => { acildi.forEach(f => f()); acildi = []; };
+  user = u; satici = undefined; urunler = []; siparisler = []; sorular = []; duzenle = null; ciz();
+  if (!u) return;
+  const dinle = (ad, ata) => acildi.push(A.onSnapshot(A.query(A.collection(db, ad), A.where('sellerId', '==', u.uid)), s => { ata(A.rows(s)); ciz(); }, hata));
+  const sat = A.onSnapshot(A.doc(db, 'sellers', u.uid), s => {
+    satici = s.exists() ? s.data() : null;
+    kapat();
+    if (satici?.status === 'approved') { dinle('products', v => (urunler = v)); dinle('orders', v => (siparisler = v)); dinle('questions', v => (sorular = v)); }
+    ciz();
+  }, hata);
+  dinleyiciler.push(sat, kapat);
+});
+ciz();
+</script>
+</body>
+</html>

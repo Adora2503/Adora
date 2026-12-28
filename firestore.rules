@@ -1,0 +1,163 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function signed() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function isAdmin() { return signed() && exists(/databases/$(db)/documents/admins/$(me())); }
+    function isSeller() { return signed() && get(/databases/$(db)/documents/sellers/$(me())).data.status == 'approved'; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function str(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+
+    // Admin listesi yalnızca Firebase Console'dan elle eklenir.
+    match /admins/{uid} {
+      allow get: if signed() && me() == uid;
+      allow write: if false;
+    }
+
+    match /users/{uid} {
+      allow read: if signed() && (me() == uid || isAdmin());
+      allow create, update: if signed() && me() == uid
+        && request.resource.data.keys().hasOnly(['favorites', 'followed']);
+      allow delete: if signed() && me() == uid;
+    }
+
+    match /sellers/{uid} {
+      allow get: if (signed() && (me() == uid || isAdmin())) || resource.data.status == 'approved';
+      allow list: if isAdmin();
+      allow create: if signed() && me() == uid
+        && request.resource.data.keys().hasOnly(['storeName', 'phone', 'status', 'createdAt'])
+        && str(request.resource.data.storeName, 2, 60)
+        && str(request.resource.data.phone, 7, 20)
+        && request.resource.data.status == 'pending';
+      allow update: if isAdmin() && changed().hasOnly(['status']);
+    }
+
+    function validProduct(p) {
+      return p.keys().hasOnly(['sellerId', 'storeName', 'name', 'cat', 'price', 'oldPrice', 'stock', 'img', 'desc', 'status', 'createdAt'])
+        && str(p.name, 2, 120)
+        && p.cat in ['Elektronik', 'Giyim', 'Ayakkabı', 'Ev & Yaşam', 'Kozmetik']
+        && p.price is int && p.price > 0
+        && p.oldPrice is int && p.oldPrice >= p.price
+        && p.stock is int && p.stock >= 0
+        && str(p.img, 9, 600) && p.img.matches('https://.*')
+        && str(p.desc, 0, 1000);
+    }
+
+    match /products/{id} {
+      allow read: if resource.data.status == 'active'
+        || (signed() && resource.data.sellerId == me())
+        || isAdmin();
+      allow create: if isSeller()
+        && request.resource.data.sellerId == me()
+        && request.resource.data.storeName == get(/databases/$(db)/documents/sellers/$(me())).data.storeName
+        && request.resource.data.status == 'pending'
+        && validProduct(request.resource.data);
+      // Fiyat ve stok anında güncellenir; ad, görsel vb. değişirse yeniden onaya düşer.
+      allow update: if (isAdmin() && changed().hasOnly(['status']))
+        || (isSeller() && resource.data.sellerId == me()
+            && !changed().hasAny(['sellerId', 'storeName', 'createdAt'])
+            && validProduct(request.resource.data)
+            && (changed().hasOnly(['price', 'oldPrice', 'stock']) || request.resource.data.status == 'pending'));
+      allow delete: if isAdmin() || (signed() && resource.data.sellerId == me());
+    }
+
+    match /coupons/{code} {
+      allow get: if signed();
+      allow list: if isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // Sipariş: her satıcı için ayrı, en fazla 5 çeşit ürün. Tutarlar sunucuda doğrulanır.
+    match /orders/{id} {
+      function o() { return request.resource.data; }
+      function item(i) {
+        let it = o().items[i];
+        let p = get(/databases/$(db)/documents/products/$(it.productId)).data;
+        return it.keys().hasOnly(['productId', 'name', 'price', 'qty'])
+          && o().productIds[i] == it.productId
+          && it.qty is int && it.qty > 0 && it.qty <= 10
+          && p.status == 'active' && p.stock >= it.qty
+          && p.sellerId == o().sellerId && p.storeName == o().storeName
+          && it.price == p.price && it.name == p.name;
+      }
+      function line(i) { return o().items[i].price * o().items[i].qty; }
+      function sum(n) {
+        return line(0) + (n > 1 ? line(1) : 0) + (n > 2 ? line(2) : 0)
+          + (n > 3 ? line(3) : 0) + (n > 4 ? line(4) : 0);
+      }
+      function validItems(n) {
+        return n >= 1 && n <= 5 && o().productIds.size() == n
+          && item(0) && (n < 2 || item(1)) && (n < 3 || item(2))
+          && (n < 4 || item(3)) && (n < 5 || item(4));
+      }
+      function validDiscount() {
+        return o().coupon == ''
+          ? o().discount == 0
+          : (get(/databases/$(db)/documents/coupons/$(o().coupon)).data.active == true
+             && o().discount == o().subtotal * get(/databases/$(db)/documents/coupons/$(o().coupon)).data.percent / 100);
+      }
+      function validAddress(a) {
+        return a.keys().hasOnly(['name', 'phone', 'city', 'line'])
+          && str(a.name, 2, 60) && str(a.phone, 7, 20) && str(a.city, 2, 30) && str(a.line, 5, 250);
+      }
+      function sellerStep(from, to) {
+        return (from == 'new' && to == 'preparing')
+          || (from == 'preparing' && to == 'shipped')
+          || (from == 'shipped' && to == 'delivered')
+          || (from in ['new', 'preparing'] && to == 'cancelled');
+      }
+
+      allow read: if signed() && (resource.data.userId == me() || resource.data.sellerId == me() || isAdmin());
+      allow create: if signed()
+        && o().keys().hasOnly(['userId', 'sellerId', 'storeName', 'items', 'productIds', 'subtotal', 'shipping', 'coupon', 'discount', 'total', 'payment', 'status', 'address', 'createdAt'])
+        && o().userId == me()
+        && o().status == 'new'
+        && o().payment == 'cod'
+        && o().createdAt == request.time
+        && validAddress(o().address)
+        && validItems(o().items.size())
+        && o().subtotal == sum(o().items.size())
+        && o().shipping == (o().subtotal >= 1500 ? 0 : 75)
+        && validDiscount()
+        && o().total == o().subtotal + o().shipping - o().discount;
+      allow update: if signed() && changed().hasOnly(['status']) && (
+           (resource.data.sellerId == me() && sellerStep(resource.data.status, o().status))
+        || (resource.data.userId == me() && resource.data.status == 'new' && o().status == 'cancelled'));
+    }
+
+    match /questions/{id} {
+      allow read: if resource.data.answered == true
+        || (signed() && (resource.data.userId == me() || resource.data.sellerId == me()))
+        || isAdmin();
+      allow create: if signed()
+        && request.resource.data.keys().hasOnly(['userId', 'sellerId', 'productId', 'productName', 'text', 'answer', 'answered', 'createdAt'])
+        && request.resource.data.userId == me()
+        && request.resource.data.sellerId == get(/databases/$(db)/documents/products/$(request.resource.data.productId)).data.sellerId
+        && str(request.resource.data.productName, 2, 120)
+        && str(request.resource.data.text, 3, 300)
+        && request.resource.data.answer == ''
+        && request.resource.data.answered == false;
+      allow update: if signed() && resource.data.sellerId == me()
+        && changed().hasOnly(['answer', 'answered'])
+        && str(request.resource.data.answer, 2, 500)
+        && request.resource.data.answered == true;
+      allow delete: if isAdmin();
+    }
+
+    // Yalnızca teslim edilmiş siparişin sahibi yorum yazabilir.
+    match /reviews/{id} {
+      allow read: if true;
+      allow create: if signed()
+        && request.resource.data.keys().hasOnly(['userId', 'orderId', 'productId', 'rating', 'text', 'createdAt'])
+        && request.resource.data.userId == me()
+        && id == request.resource.data.orderId + '_' + request.resource.data.productId
+        && get(/databases/$(db)/documents/orders/$(request.resource.data.orderId)).data.userId == me()
+        && get(/databases/$(db)/documents/orders/$(request.resource.data.orderId)).data.status == 'delivered'
+        && request.resource.data.productId in get(/databases/$(db)/documents/orders/$(request.resource.data.orderId)).data.productIds
+        && request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+        && str(request.resource.data.text, 0, 500);
+      allow delete: if isAdmin();
+    }
+  }
+}

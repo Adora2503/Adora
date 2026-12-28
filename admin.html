@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ADORA — Admin Paneli</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-[#0B0F18] flex justify-center">
+<div class="w-full max-w-[560px] min-h-screen bg-slate-50">
+  <header class="sticky top-0 z-40 bg-[#111622] px-3.5 py-3 flex items-center justify-between"><svg class="h-7 w-auto" viewBox="0 0 600 160" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="ΛDORΛ">
+            <path d="M 30 128 L 72 34 L 114 128" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M 148 34 L 182 34 C 216 34 226 55 226 81 C 226 107 216 128 182 128 L 148 128 Z" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="300" cy="81" r="56" stroke="#DFC15B" stroke-width="13" />
+            <path d="M 236 93 C 238 92 242 93 245 96 C 248 94 251 94 255 95 C 258 92 263 87 265 78 C 266 72 265 66 264 62 C 268 64 273 66 280 65 C 287 64 294 66 303 63 C 311 61 317 59 324 55 C 330 51 336 47 343 42 C 350 36 358 30 366 23 C 367 22 369 21 369 23 C 367 27 360 35 352 43 C 344 51 337 58 331 64 C 327 68 325 71 325 75 C 326 79 332 82 337 86 C 339 88 338 90 335 90 C 331 90 326 87 321 85 C 318 87 316 91 317 94 C 315 95 312 94 310 92 C 308 94 305 96 302 95 C 299 94 297 92 294 94 C 291 96 288 97 285 95 C 283 94 281 95 279 97 C 278 96 278 92 276 89 C 273 89 270 91 267 93 C 263 95 258 94 254 96 C 249 98 242 97 236 93 Z" fill="#FFFFFF" />
+            <path d="M 378 128 L 378 34 L 420 34 C 446 34 454 48 454 62 C 454 76 446 88 420 88 L 378 88 M 416 88 L 456 128" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M 486 128 L 528 34 L 570 128" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+          </svg><b class="text-[#DFC15B] text-xs">ADMİN PANELİ</b></header>
+  <main id="icerik" class="p-3.5 space-y-3"></main>
+</div>
+<script type="module">
+import * as A from './ortak.js';
+const { $, esc, tl, toast, hata, db, auth, KART, BTN, ALTIN, INPUT } = A;
+let user = null, admin = undefined, sekme = 'saticilar', veri = { sellers: [], products: [], orders: [], coupons: [] }, dinleyiciler = [];
+const bos = m => `<div class="${KART} text-center text-sm text-slate-500 py-8">${m}</div>`;
+const cikis = `<button data-is="cikis" class="text-xs underline text-slate-500">Çıkış yap</button>`;
+const sira = list => [...list].sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1));
+
+const sayfalar = {
+  saticilar: () => sira(veri.sellers).map(s => `<div class="${KART} text-xs space-y-2"><p><b>${esc(s.storeName)}</b> • ${esc(s.phone)}<br>${A.ONAY[s.status]}</p>
+      <div class="flex gap-2"><button data-is="satici" data-id="${esc(s.id)}" data-v="approved" class="${ALTIN}">Onayla</button><button data-is="satici" data-id="${esc(s.id)}" data-v="blocked" class="${BTN}">Engelle</button></div></div>`).join('') || bos('Başvuru yok.'),
+  urunler: () => sira(veri.products).map(p => `<div class="${KART} text-xs space-y-2"><div class="flex gap-2"><img src="${esc(p.img)}" alt="" class="w-20 h-20 rounded-xl object-cover"><div class="min-w-0"><p class="font-bold">${esc(p.name)}</p><p>${esc(p.storeName)} • ${tl(p.price)}</p><p class="text-slate-500">${esc(p.desc)}</p><p class="font-bold text-[#B08A1E]">${A.ONAY[p.status]}</p></div></div>
+      <div class="flex gap-2"><button data-is="urun" data-id="${esc(p.id)}" data-v="active" class="${ALTIN}">Yayınla</button><button data-is="urun" data-id="${esc(p.id)}" data-v="passive" class="${BTN}">Kaldır</button></div></div>`).join('') || bos('Ürün yok.'),
+  siparisler: () => {
+    const teslim = veri.orders.filter(o => o.status === 'delivered').reduce((s, o) => s + o.total, 0);
+    return `<div class="${KART} font-black text-sm">${veri.orders.length} sipariş • Teslim edilen ciro ${tl(teslim)}</div>` +
+      A.yeniden([...veri.orders]).map(o => `<div class="${KART} text-xs"><b>#${esc(o.id.slice(0, 6).toUpperCase())}</b> • ${esc(o.storeName)} • ${A.zaman(o.createdAt)}<br>${esc(o.address.name)} (${esc(o.address.city)}) • ${tl(o.total)} • <b>${A.DURUM[o.status]}</b></div>`).join('');
+  },
+  kuponlar: () => `<div class="${KART} space-y-2"><input id="k-kod" placeholder="Kupon kodu (örn. ADORA15)" class="${INPUT} uppercase"><input id="k-oran" type="number" placeholder="İndirim yüzdesi (1-50)" class="${INPUT}"><button data-is="kuponEkle" class="${ALTIN} w-full">Kupon Oluştur</button>
+      <p class="text-[11px] text-slate-500">İndirimi satıcı mı ADORA mı karşılayacak, satıcılarla baştan anlaş.</p></div>` +
+    veri.coupons.map(c => `<div class="${KART} text-xs flex justify-between items-center"><b>${esc(c.id)} — %${esc(c.percent)} ${c.active ? '' : '(kapalı)'}</b><button data-is="kupon" data-id="${esc(c.id)}" class="${BTN}">${c.active ? 'Kapat' : 'Aç'}</button></div>`).join('')
+};
+
+function govde() {
+  if (A.ayarEksik) return bos('⚠️ ortak.js içindeki Firebase ayarlarını doldur.');
+  if (!user) return A.girisFormu();
+  if (admin === undefined) return bos('Yükleniyor...');
+  if (!admin) return bos(`Bu hesap admin değil.<br><br>Firebase Console'da <b>admins</b> koleksiyonuna, belge kimliği şu olan bir belge ekle:<br><b class="select-all break-all">${esc(user.uid)}</b><br><br>Sonra sayfayı yenile.`) + cikis;
+  const say = { saticilar: veri.sellers.filter(s => s.status === 'pending').length, urunler: veri.products.filter(p => p.status === 'pending').length };
+  return `<div class="grid grid-cols-4 gap-1.5">${[['saticilar', 'Satıcılar'], ['urunler', 'Ürünler'], ['siparisler', 'Siparişler'], ['kuponlar', 'Kuponlar']].map(([v, ad]) => `<button data-is="sekme" data-v="${v}" class="text-[11px] font-bold rounded-xl py-2.5 ${v === sekme ? 'bg-[#111622] text-[#DFC15B]' : 'bg-white border'}">${ad}${say[v] ? ` (${say[v]})` : ''}</button>`).join('')}</div>${sayfalar[sekme]()}${cikis}`;
+}
+function ciz() {
+  const eski = {}; document.querySelectorAll('#icerik input[id]').forEach(e => (eski[e.id] = e.value));
+  const odak = document.activeElement?.id;
+  $('icerik').innerHTML = govde();
+  for (const [id, v] of Object.entries(eski)) if ($(id)) $(id).value = v;
+  if (odak && $(odak)) $(odak).focus();
+}
+
+A.tiklamalar({
+  ...A.girisIslemleri,
+  cikis: () => A.signOut(auth),
+  sekme: d => { sekme = d.v; ciz(); },
+  satici: async d => {
+    await A.updateDoc(A.doc(db, 'sellers', d.id), { status: d.v });
+    // Engellenen satıcının ürünleri yayından kalkar.
+    if (d.v === 'blocked') for (const p of veri.products.filter(p => p.sellerId === d.id)) await A.updateDoc(A.doc(db, 'products', p.id), { status: 'passive' });
+  },
+  urun: d => A.updateDoc(A.doc(db, 'products', d.id), { status: d.v }),
+  kuponEkle: async () => {
+    const kod = $('k-kod').value.trim().toUpperCase().replaceAll('/', ''), percent = Number($('k-oran').value);
+    if (kod.length < 3 || !Number.isInteger(percent) || percent < 1 || percent > 50) return toast('Kod en az 3 harf, oran 1-50 olmalı.');
+    await A.setDoc(A.doc(db, 'coupons', kod), { percent, active: true });
+    $('k-kod').value = $('k-oran').value = '';
+  },
+  kupon: d => A.updateDoc(A.doc(db, 'coupons', d.id), { active: !veri.coupons.find(c => c.id === d.id).active })
+});
+
+if (!A.ayarEksik) A.onAuthStateChanged(auth, async u => {
+  dinleyiciler.forEach(f => f()); dinleyiciler = [];
+  user = u; admin = undefined; ciz();
+  if (!u) return;
+  try { admin = (await A.getDoc(A.doc(db, 'admins', u.uid))).exists(); } catch (e) { admin = false; hata(e); }
+  if (admin) for (const ad of Object.keys(veri)) dinleyiciler.push(A.onSnapshot(A.collection(db, ad), s => { veri[ad] = A.rows(s); ciz(); }, hata));
+  ciz();
+});
+ciz();
+</script>
+</body>
+</html>

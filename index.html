@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ADORA — KKTC Alışveriş</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-[#0B0F18] flex justify-center">
+<div class="w-full max-w-[460px] min-h-screen bg-slate-50 pb-24">
+  <header class="sticky top-0 z-40 bg-[#111622] px-3.5 py-2.5 space-y-2">
+    <div class="flex items-center justify-between">
+      <button data-is="sekme" data-s="ana" class="flex items-center gap-2"><svg class="h-7 w-auto" viewBox="0 0 600 160" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="ΛDORΛ">
+            <path d="M 30 128 L 72 34 L 114 128" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M 148 34 L 182 34 C 216 34 226 55 226 81 C 226 107 216 128 182 128 L 148 128 Z" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="300" cy="81" r="56" stroke="#DFC15B" stroke-width="13" />
+            <path d="M 236 93 C 238 92 242 93 245 96 C 248 94 251 94 255 95 C 258 92 263 87 265 78 C 266 72 265 66 264 62 C 268 64 273 66 280 65 C 287 64 294 66 303 63 C 311 61 317 59 324 55 C 330 51 336 47 343 42 C 350 36 358 30 366 23 C 367 22 369 21 369 23 C 367 27 360 35 352 43 C 344 51 337 58 331 64 C 327 68 325 71 325 75 C 326 79 332 82 337 86 C 339 88 338 90 335 90 C 331 90 326 87 321 85 C 318 87 316 91 317 94 C 315 95 312 94 310 92 C 308 94 305 96 302 95 C 299 94 297 92 294 94 C 291 96 288 97 285 95 C 283 94 281 95 279 97 C 278 96 278 92 276 89 C 273 89 270 91 267 93 C 263 95 258 94 254 96 C 249 98 242 97 236 93 Z" fill="#FFFFFF" />
+            <path d="M 378 128 L 378 34 L 420 34 C 446 34 454 48 454 62 C 454 76 446 88 420 88 L 378 88 M 416 88 L 456 128" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M 486 128 L 528 34 L 570 128" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+          </svg><span class="text-[9px] font-bold text-[#DFC15B]">KKTC</span></button>
+      <select id="sehir" aria-label="Teslimat bölgesi" class="bg-[#1A2133] text-white text-xs font-bold rounded-xl px-2 py-2 border border-[#DFC15B]/40"></select>
+    </div>
+    <input id="ara" type="search" placeholder="Ürün veya mağaza ara..." class="w-full h-10 rounded-xl bg-[#1A2133] text-white text-sm px-3 border border-white/10">
+  </header>
+  <main id="icerik" class="p-3.5 space-y-3"><p class="text-center text-sm text-slate-500 py-10">Yükleniyor...</p></main>
+  <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] bg-white border-t border-slate-200 grid grid-cols-5 py-2 z-30 text-[10px] font-bold">
+    <button data-is="sekme" data-s="ana" class="nav flex flex-col items-center"><span class="text-base">🏠</span>Ana Sayfa</button>
+    <button data-is="sekme" data-s="favoriler" class="nav flex flex-col items-center"><span class="text-base">❤️</span>Favoriler</button>
+    <button data-is="sekme" data-s="sepet" class="nav flex flex-col items-center"><span class="text-base">🛒</span><span>Sepetim <b id="adet" class="text-rose-600"></b></span></button>
+    <button data-is="sekme" data-s="siparisler" class="nav flex flex-col items-center"><span class="text-base">📦</span>Siparişlerim</button>
+    <button data-is="sekme" data-s="hesap" class="nav flex flex-col items-center"><span class="text-base">👤</span>Hesabım</button>
+  </nav>
+</div>
+<script type="module">
+import * as A from './ortak.js';
+const { $, esc, tl, toast, hata, db, auth, KART, BTN, ALTIN, INPUT } = A;
+
+let user = null, urunler = [], siparisler = [], yorumlarim = [], profil = { favorites: [], followed: [] };
+let sekme = 'ana', kat = 'Tümü', sirala = 'yeni', magaza = '', acik = null, detay = { yorumlar: [], sorular: [] };
+let kupon = null, dinleyiciler = [];
+const oku = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const yaz = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+let sepet = oku('adora_sepet', {});           // { urunId: adet }
+let adres = oku('adora_adres', {});
+
+$('sehir').innerHTML = A.SEHIRLER.map(s => `<option>${s}</option>`).join('');
+$('sehir').value = adres.city || 'Girne';
+$('sehir').onchange = () => { adres.city = $('sehir').value; yaz('adora_adres', adres); ciz(); };
+$('ara').oninput = () => { sekme = 'ana'; acik = null; magaza = ''; ciz(); };
+
+const bos = m => `<div class="${KART} text-center text-sm text-slate-500 py-8">${m}</div>`;
+const indirim = p => p.oldPrice > p.price ? Math.round((1 - p.price / p.oldPrice) * 100) : 0;
+
+function kartlar(list) {
+  if (!list.length) return bos('Ürün bulunamadı.');
+  return `<div class="grid grid-cols-2 gap-2.5">${list.map(p => `
+    <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col">
+      <div class="relative">
+        <img data-is="ac" data-id="${esc(p.id)}" src="${esc(p.img)}" alt="${esc(p.name)}" class="w-full h-40 object-cover bg-slate-100">
+        ${indirim(p) ? `<span class="absolute top-2 left-2 px-1.5 rounded bg-rose-600 text-white text-[10px] font-black">-%${indirim(p)}</span>` : ''}
+        <button data-is="fav" data-id="${esc(p.id)}" class="absolute top-2 right-2 w-8 h-8 rounded-full bg-white/90">${profil.favorites.includes(p.id) ? '❤️' : '🤍'}</button>
+      </div>
+      <div class="p-2.5 flex-1 flex flex-col gap-1">
+        <p class="text-[10px] font-bold text-[#B08A1E]">${esc(p.storeName)}</p>
+        <p data-is="ac" data-id="${esc(p.id)}" class="text-xs font-bold line-clamp-2">${esc(p.name)}</p>
+        <div class="mt-auto">${indirim(p) ? `<p class="text-[10px] line-through text-slate-400">${tl(p.oldPrice)}</p>` : ''}<p class="text-sm font-black">${tl(p.price)}</p></div>
+        <button data-is="ekle" data-id="${esc(p.id)}" ${p.stock < 1 ? 'disabled' : ''} class="${BTN}">${p.stock < 1 ? 'Tükendi' : 'Sepete Ekle'}</button>
+      </div>
+    </div>`).join('')}</div>`;
+}
+
+function anaSayfa() {
+  const q = $('ara').value.trim().toLocaleLowerCase('tr');
+  let list = urunler.filter(p => (kat === 'Tümü' || p.cat === kat) && (!magaza || p.sellerId === magaza)
+    && (!q || `${p.name} ${p.storeName} ${p.cat}`.toLocaleLowerCase('tr').includes(q)));
+  if (sirala === 'ucuz') list.sort((a, b) => a.price - b.price);
+  else if (sirala === 'pahali') list.sort((a, b) => b.price - a.price);
+  else if (sirala === 'indirim') list.sort((a, b) => indirim(b) - indirim(a));
+  else A.yeniden(list);
+  const chip = (is, v, secili, ad) => `<button data-is="${is}" data-v="${v}" class="shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold border ${secili ? 'bg-[#111622] text-[#DFC15B]' : 'bg-white'}">${ad}</button>`;
+  const m = magaza && urunler.find(p => p.sellerId === magaza);
+  return `
+    ${m ? `<div class="${KART} flex items-center justify-between gap-2"><div><p class="font-black">🏪 ${esc(m.storeName)}</p><button data-is="tum" class="text-xs underline text-slate-500">Tüm mağazalar</button></div><button data-is="takip" data-id="${esc(magaza)}" class="${ALTIN}">${profil.followed.includes(magaza) ? '✓ Takipte' : '+ Takip Et'}</button></div>` : ''}
+    <div class="flex gap-2 overflow-x-auto">${['Tümü', ...A.KATEGORILER].map(c => chip('kat', c, c === kat, c)).join('')}</div>
+    <div class="flex gap-2 overflow-x-auto">${[['yeni', 'En Yeni'], ['ucuz', 'En Ucuz'], ['pahali', 'En Pahalı'], ['indirim', 'İndirimli']].map(([v, ad]) => chip('sirala', v, v === sirala, ad)).join('')}</div>
+    ${kartlar(list)}`;
+}
+
+function detaySayfasi() {
+  const p = urunler.find(x => x.id === acik);
+  if (!p) return bos('Bu ürün artık yayında değil.') + `<button data-is="geri" class="${BTN}">‹ Geri</button>`;
+  const y = detay.yorumlar, ort = y.length ? (y.reduce((s, x) => s + x.rating, 0) / y.length).toFixed(1) : null;
+  return `
+    <button data-is="geri" class="text-sm font-bold">‹ Geri</button>
+    <img src="${esc(p.img)}" alt="${esc(p.name)}" class="w-full h-72 object-cover rounded-2xl bg-slate-100">
+    <p class="text-xs font-bold text-[#B08A1E]">${esc(p.cat)}${ort ? ` • ★ ${ort} (${y.length} yorum)` : ''}</p>
+    <h1 class="text-lg font-black">${esc(p.name)}</h1>
+    <p class="text-xl font-black">${tl(p.price)} ${indirim(p) ? `<span class="text-sm line-through text-slate-400 font-normal">${tl(p.oldPrice)}</span>` : ''}</p>
+    <p class="text-sm text-slate-600 whitespace-pre-line">${esc(p.desc)}</p>
+    <button data-is="magaza" data-id="${esc(p.sellerId)}" class="${KART} w-full text-left text-sm font-black">🏪 ${esc(p.storeName)} ›</button>
+    <button data-is="ekle" data-id="${esc(p.id)}" ${p.stock < 1 ? 'disabled' : ''} class="${ALTIN} w-full">${p.stock < 1 ? 'Tükendi' : 'Sepete Ekle'}</button>
+    <div class="${KART} space-y-2"><p class="font-black text-sm">💬 Satıcıya Sor</p>
+      <input id="soru" maxlength="300" placeholder="Sorunu yaz" class="${INPUT}">
+      <button data-is="sor" class="${BTN}">Gönder</button>
+      ${detay.sorular.map(s => `<div class="text-xs bg-slate-50 rounded-xl p-2"><b>Soru:</b> ${esc(s.text)}<br><b class="text-emerald-700">Satıcı:</b> ${esc(s.answer)}</div>`).join('')}
+    </div>
+    <div class="${KART} space-y-2"><p class="font-black text-sm">⭐ Yorumlar</p>
+      ${y.map(r => `<div class="text-xs bg-slate-50 rounded-xl p-2">${'★'.repeat(r.rating)}<br>${esc(r.text)}</div>`).join('') || '<p class="text-xs text-slate-500">Henüz yorum yok.</p>'}
+    </div>`;
+}
+
+// Sepet satıcılara göre ayrılır; her satıcı ayrı sipariş olur.
+function gruplar() {
+  const g = {};
+  for (const [id, adet] of Object.entries(sepet)) {
+    const p = urunler.find(x => x.id === id);
+    if (!p) continue;
+    (g[p.sellerId] ||= { sellerId: p.sellerId, storeName: p.storeName, kalem: [] }).kalem.push({ p, adet });
+  }
+  return Object.values(g).map(x => {
+    const subtotal = x.kalem.reduce((s, k) => s + k.p.price * k.adet, 0);
+    const shipping = subtotal >= 1500 ? 0 : 75;
+    const discount = kupon ? Math.floor(subtotal * kupon.percent / 100) : 0;
+    return { ...x, subtotal, shipping, discount, total: subtotal + shipping - discount };
+  });
+}
+
+function sepetSayfasi() {
+  const g = gruplar();
+  if (!g.length) return bos('Sepetin boş.');
+  const toplam = g.reduce((s, x) => s + x.total, 0);
+  const alan = (id, ad, v) => `<input id="${id}" placeholder="${ad}" value="${esc(v)}" class="${INPUT}">`;
+  return g.map(x => `
+    <div class="${KART} space-y-2"><p class="font-black text-sm">🏪 ${esc(x.storeName)}</p>
+      ${x.kalem.map(({ p, adet }) => `<div class="flex items-center gap-2"><img src="${esc(p.img)}" alt="" class="w-14 h-14 rounded-xl object-cover"><div class="flex-1 min-w-0"><p class="text-xs font-bold truncate">${esc(p.name)}</p><p class="text-xs font-black">${tl(p.price * adet)}</p></div><button data-is="azalt" data-id="${esc(p.id)}" class="w-8 h-8 rounded-lg bg-slate-100 font-black">−</button><b class="text-sm">${adet}</b><button data-is="ekle" data-id="${esc(p.id)}" class="w-8 h-8 rounded-lg bg-slate-100 font-black">+</button></div>`).join('')}
+      <p class="text-xs text-slate-500">Kargo: ${x.shipping ? tl(x.shipping) + ' (1.500 ₺ üzeri ücretsiz)' : 'Ücretsiz'}${x.discount ? ` • İndirim: -${tl(x.discount)}` : ''}</p>
+      <p class="text-sm font-black text-right">${tl(x.total)}</p>
+    </div>`).join('') + `
+    <div class="${KART} flex gap-2"><input id="kupon" placeholder="Kupon kodu" value="${esc(kupon?.id || '')}" class="${INPUT} uppercase"><button data-is="kupon" class="${BTN}">Uygula</button></div>
+    ${!user ? A.girisFormu() : `
+    <div class="${KART} space-y-2"><p class="font-black text-sm">📍 Teslimat (${esc($('sehir').value)})</p>
+      ${alan('a-ad', 'Ad Soyad', adres.name)}${alan('a-tel', 'Telefon', adres.phone)}${alan('a-adres', 'Açık adres', adres.line)}
+      <p class="text-xs text-slate-600">Ödeme: <b>Kapıda nakit veya kart</b></p>
+      <button data-is="onayla" class="${ALTIN} w-full">Siparişi Onayla • ${tl(toplam)}</button>
+    </div>`}`;
+}
+
+function siparisSayfasi() {
+  if (!user) return A.girisFormu();
+  if (!siparisler.length) return bos('Henüz siparişin yok.');
+  const adim = ['new', 'preparing', 'shipped', 'delivered'];
+  return A.yeniden([...siparisler]).map(o => `
+    <div class="${KART} space-y-2">
+      <div class="flex justify-between text-xs"><b>#${esc(o.id.slice(0, 6).toUpperCase())} • ${esc(o.storeName)}</b><span class="text-slate-400">${A.zaman(o.createdAt)}</span></div>
+      <p class="text-xs font-black ${o.status === 'cancelled' ? 'text-rose-600' : 'text-emerald-700'}">${A.DURUM[o.status]}</p>
+      ${o.status !== 'cancelled' ? `<div class="grid grid-cols-4 gap-1">${adim.map((_, i) => `<div class="h-1.5 rounded ${i <= adim.indexOf(o.status) ? 'bg-emerald-500' : 'bg-slate-200'}"></div>`).join('')}</div>` : ''}
+      ${o.items.map(i => `<div class="text-xs">${i.qty} × ${esc(i.name)}
+        ${o.status === 'delivered' && !yorumlarim.includes(o.id + '_' + i.productId) ? `<div class="flex gap-1 mt-1"><select id="p-${esc(o.id + i.productId)}" class="border rounded-lg">${[5, 4, 3, 2, 1].map(n => `<option value="${n}">${n} ★</option>`).join('')}</select><input id="y-${esc(o.id + i.productId)}" maxlength="500" placeholder="Yorumun" class="flex-1 min-w-0 border rounded-lg px-2"><button data-is="yorum" data-o="${esc(o.id)}" data-p="${esc(i.productId)}" class="${BTN}">Gönder</button></div>` : ''}</div>`).join('')}
+      <p class="text-sm font-black text-right">${tl(o.total)}</p>
+      ${o.status === 'new' ? `<button data-is="iptal" data-id="${esc(o.id)}" class="text-xs text-rose-600 underline">Siparişi iptal et</button>` : ''}
+    </div>`).join('');
+}
+
+function hesapSayfasi() {
+  if (!user) return A.girisFormu();
+  return `<div class="${KART}"><p class="font-black text-sm">${esc(user.email)}</p></div>
+    <a href="satici.html" class="${KART} block text-sm font-bold">🏪 Satıcı ol / Satıcı paneli ›</a>
+    <button data-is="cikis" class="${BTN} w-full">Çıkış Yap</button>
+    <button data-is="sil" class="text-xs text-rose-600 underline">Hesabımı sil</button>`;
+}
+
+function ciz() {
+  // Yazılmakta olan alanlar canlı güncellemede silinmesin.
+  const eski = {}; document.querySelectorAll('#icerik input[id], #icerik select[id]').forEach(e => (eski[e.id] = e.value));
+  const odak = document.activeElement?.id;
+  $('icerik').innerHTML = (A.ayarEksik ? bos('⚠️ Firebase ayarları girilmemiş. ortak.js dosyasını doldur.') : '') +
+    (acik ? detaySayfasi() : { ana: anaSayfa, favoriler: () => kartlar(urunler.filter(p => profil.favorites.includes(p.id))), sepet: sepetSayfasi, siparisler: siparisSayfasi, hesap: hesapSayfasi }[sekme]());
+  for (const [id, v] of Object.entries(eski)) if ($(id)) $(id).value = v;
+  if (odak && odak !== 'ara' && $(odak)) $(odak).focus();
+  $('adet').textContent = Object.values(sepet).reduce((s, n) => s + n, 0) || '';
+}
+
+const girisGerekli = () => { if (user) return false; acik = null; sekme = 'hesap'; ciz(); toast('Önce giriş yap.'); return true; };
+const profilKaydet = () => A.setDoc(A.doc(db, 'users', user.uid), profil);
+const degistir = (dizi, v) => dizi.includes(v) ? dizi.filter(x => x !== v) : [...dizi, v];
+
+async function detayYukle(id) {
+  detay = { yorumlar: [], sorular: [] };
+  const [y, s] = await Promise.all([
+    A.getDocs(A.query(A.collection(db, 'reviews'), A.where('productId', '==', id))),
+    A.getDocs(A.query(A.collection(db, 'questions'), A.where('productId', '==', id), A.where('answered', '==', true)))
+  ]);
+  if (acik === id) { detay = { yorumlar: A.rows(y), sorular: A.rows(s) }; ciz(); }
+}
+
+A.tiklamalar({
+  ...A.girisIslemleri,
+  sekme: d => { sekme = d.s; acik = null; magaza = ''; ciz(); scrollTo(0, 0); },
+  kat: d => { kat = d.v; ciz(); },
+  sirala: d => { sirala = d.v; ciz(); },
+  ac: d => { acik = d.id; ciz(); scrollTo(0, 0); detayYukle(d.id).catch(hata); },
+  geri: () => { acik = null; ciz(); },
+  magaza: d => { magaza = d.id; acik = null; sekme = 'ana'; kat = 'Tümü'; $('ara').value = ''; ciz(); },
+  tum: () => { magaza = ''; ciz(); },
+  fav: async d => { if (girisGerekli()) return; profil.favorites = degistir(profil.favorites, d.id); ciz(); await profilKaydet(); },
+  takip: async d => { if (girisGerekli()) return; profil.followed = degistir(profil.followed, d.id); ciz(); await profilKaydet(); },
+  ekle: d => {
+    const p = urunler.find(x => x.id === d.id), n = (sepet[d.id] || 0) + 1;
+    if (!p) return;
+    if (n > Math.min(p.stock, 10)) return toast('Daha fazla eklenemez.');
+    const ayni = gruplar().find(g => g.sellerId === p.sellerId);
+    if (!sepet[d.id] && ayni?.kalem.length >= 5) return toast('Bir mağazadan tek siparişte en fazla 5 çeşit ürün alınabilir.');
+    sepet[d.id] = n; yaz('adora_sepet', sepet); ciz(); toast('Sepete eklendi.');
+  },
+  azalt: d => { if (--sepet[d.id] < 1) delete sepet[d.id]; yaz('adora_sepet', sepet); ciz(); },
+  kupon: async () => {
+    if (girisGerekli()) return;
+    const kod = $('kupon').value.trim().toUpperCase().replaceAll('/', '');
+    const s = kod && await A.getDoc(A.doc(db, 'coupons', kod));
+    kupon = s && s.exists() && s.data().active ? { id: kod, ...s.data() } : null;
+    $('kupon').value = kupon?.id || '';
+    ciz(); toast(kupon ? `%${kupon.percent} indirim uygulandı.` : 'Geçersiz kupon.');
+  },
+  onayla: async () => {
+    adres = { name: $('a-ad').value.trim(), phone: $('a-tel').value.trim(), city: $('sehir').value, line: $('a-adres').value.trim() };
+    if (adres.name.length < 2 || adres.phone.length < 7 || adres.line.length < 5) return toast('Ad, telefon ve adresi eksiksiz yaz.');
+    yaz('adora_adres', adres);
+    for (const g of gruplar()) {
+      await A.addDoc(A.collection(db, 'orders'), {
+        userId: user.uid, sellerId: g.sellerId, storeName: g.storeName,
+        items: g.kalem.map(k => ({ productId: k.p.id, name: k.p.name, price: k.p.price, qty: k.adet })),
+        productIds: g.kalem.map(k => k.p.id),
+        subtotal: g.subtotal, shipping: g.shipping, coupon: kupon?.id || '', discount: g.discount, total: g.total,
+        payment: 'cod', status: 'new', address: adres, createdAt: A.serverTimestamp()
+      });
+      // Başarılı olanı hemen sepetten çıkar ki tekrar denemede çift sipariş olmasın.
+      g.kalem.forEach(k => delete sepet[k.p.id]); yaz('adora_sepet', sepet);
+    }
+    kupon = null; sekme = 'siparisler'; ciz(); toast('Siparişin alındı!');
+  },
+  iptal: async d => { if (confirm('Sipariş iptal edilsin mi?')) await A.updateDoc(A.doc(db, 'orders', d.id), { status: 'cancelled' }); },
+  sor: async () => {
+    if (girisGerekli()) return;
+    const p = urunler.find(x => x.id === acik), text = $('soru').value.trim();
+    if (text.length < 3) return toast('Sorunu yaz.');
+    await A.addDoc(A.collection(db, 'questions'), { userId: user.uid, sellerId: p.sellerId, productId: p.id, productName: p.name, text, answer: '', answered: false, createdAt: A.serverTimestamp() });
+    $('soru').value = ''; toast('Sorun iletildi. Satıcı cevaplayınca burada görünür.');
+  },
+  yorum: async d => {
+    const id = d.o + '_' + d.p;
+    await A.setDoc(A.doc(db, 'reviews', id), { userId: user.uid, orderId: d.o, productId: d.p, rating: Number($('p-' + d.o + d.p).value), text: $('y-' + d.o + d.p).value.trim(), createdAt: A.serverTimestamp() });
+    yorumlarim.push(id); ciz(); toast('Yorumun yayınlandı.');
+  },
+  cikis: () => A.signOut(auth),
+  sil: async () => {
+    if (!confirm('Hesabın kalıcı olarak silinsin mi? Sipariş kayıtları satıcıda kalır.')) return;
+    await A.deleteDoc(A.doc(db, 'users', user.uid));
+    await A.deleteUser(user);
+    sepet = {}; adres = {}; yaz('adora_sepet', sepet); yaz('adora_adres', adres);
+  }
+});
+
+if (!A.ayarEksik) {
+  A.onSnapshot(A.query(A.collection(db, 'products'), A.where('status', '==', 'active')), s => { urunler = A.rows(s); ciz(); }, hata);
+  A.onAuthStateChanged(auth, async u => {
+    dinleyiciler.forEach(f => f()); dinleyiciler = [];
+    user = u; siparisler = []; yorumlarim = []; kupon = null; profil = { favorites: [], followed: [] };
+    ciz();
+    if (!u) return;
+    try {
+      const s = await A.getDoc(A.doc(db, 'users', u.uid));
+      if (s.exists()) profil = { ...profil, ...s.data() };
+    } catch (e) { hata(e); }
+    dinleyiciler.push(A.onSnapshot(A.query(A.collection(db, 'orders'), A.where('userId', '==', u.uid)), async snap => {
+      siparisler = A.rows(snap);
+      for (const o of siparisler.filter(o => o.status === 'delivered')) for (const pid of o.productIds) {
+        const id = o.id + '_' + pid;
+        if (!yorumlarim.includes(id) && (await A.getDoc(A.doc(db, 'reviews', id))).exists()) yorumlarim.push(id);
+      }
+      ciz();
+    }, hata));
+  });
+}
+ciz();
+</script>
+</body>
+</html>
